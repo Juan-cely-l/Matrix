@@ -164,6 +164,3 @@ Mapa inicial:
 
 
 
----
-
-Si quieres, puedo ayudarte a **agregar un diagrama visual de arquitectura** y un **GIF de ejemplo de ejecución** para que tu README sea todavía más atractivo en GitHub. ¿Quieres que lo prepare?
