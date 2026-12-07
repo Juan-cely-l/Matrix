@@ -1,0 +1,162 @@
+package org.escuelaing.edu.co.matrix.entity;
+
+import org.escuelaing.edu.co.matrix.CellType;
+import org.escuelaing.edu.co.matrix.GameStateSnapshot;
+import org.escuelaing.edu.co.matrix.Position;
+import org.escuelaing.edu.co.matrix.intent.Intent;
+
+import java.util.Random;
+
+/**
+ * Clase abstracta que representa una entidad en el juego.
+ * Cada entidad tiene su propio hilo y calcula sus movimientos de forma concurrente.
+ */
+public abstract class Entity implements Runnable {
+    protected final int id;
+    protected final String name;
+    protected Position position;
+    protected final Random random;
+    protected volatile boolean running;
+    protected GameStateSnapshot currentSnapshot;
+    protected final Object snapshotLock = new Object();
+
+    /**
+     * Constructor para una entidad.
+     *
+     * @param id ID único de la entidad
+     * @param name Nombre de la entidad
+     * @param seed Semilla para el generador de números aleatorios
+     */
+    protected Entity(int id, String name, long seed) {
+        this.id = id;
+        this.name = name;
+        this.random = new Random(seed + id); // Para asegurar diferentes secuencias aleatorias para cada entidad
+        this.running = true;
+    }
+
+    /**
+     * Método principal del hilo de la entidad.
+     */
+    @Override
+    public void run() {
+        while (running) {
+            try {
+                // Espera hasta que haya un snapshot disponible
+                synchronized (snapshotLock) {
+                    while (currentSnapshot == null && running) {
+                        snapshotLock.wait();
+                    }
+
+                    if (!running) {
+                        break;
+                    }
+                }
+
+                // Decide el próximo movimiento y genera una intención
+                Intent intent = decide(currentSnapshot);
+
+                // Envía la intención al bus de intenciones del juego
+                publishIntent(intent);
+
+                // Espera en la barrera para que todos lleguen a la fase de Apply
+                waitForPhase();
+
+                // Limpia el snapshot para el próximo tick
+                synchronized (snapshotLock) {
+                    currentSnapshot = null;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                running = false;
+            }
+        }
+    }
+
+    /**
+     * Actualiza el snapshot con el que trabajará la entidad en este tick.
+     *
+     * @param snapshot Nueva instantánea del estado del juego
+     */
+    public void updateSnapshot(GameStateSnapshot snapshot) {
+        synchronized (snapshotLock) {
+            this.currentSnapshot = snapshot;
+            snapshotLock.notify();
+        }
+    }
+
+    /**
+     * Detiene el hilo de la entidad.
+     */
+    public void stop() {
+        running = false;
+        synchronized (snapshotLock) {
+            snapshotLock.notify();
+        }
+    }
+
+    /**
+     * Decide el próximo movimiento basado en el estado actual del juego.
+     * Este método debe ser implementado por cada tipo de entidad.
+     *
+     * @param snapshot Instantánea del estado del juego
+     * @return Una intención que representa el movimiento deseado
+     */
+    public abstract Intent decide(GameStateSnapshot snapshot);
+
+    /**
+     * Publica la intención de movimiento en el bus de intenciones.
+     * Este método debe ser implementado por cada subclase.
+     *
+     * @param intent Intención de movimiento
+     */
+    protected abstract void publishIntent(Intent intent);
+
+    /**
+     * Espera en la barrera de fase.
+     * Este método debe ser implementado por cada subclase.
+     */
+    protected abstract void waitForPhase();
+
+    /**
+     * Obtiene el ID de la entidad.
+     *
+     * @return ID de la entidad
+     */
+    public int getId() {
+        return id;
+    }
+
+    /**
+     * Obtiene el nombre de la entidad.
+     *
+     * @return Nombre de la entidad
+     */
+    public String getName() {
+        return name;
+    }
+
+    /**
+     * Obtiene la posición actual de la entidad.
+     *
+     * @return Posición actual
+     */
+    public Position getPosition() {
+        return position;
+    }
+
+    /**
+     * Establece la posición de la entidad.
+     *
+     * @param position Nueva posición
+     */
+    public void setPosition(Position position) {
+        this.position = position;
+    }
+
+    /**
+     * Obtiene el tipo de celda que representa esta entidad.
+     *
+     * @return Tipo de celda
+     */
+    public abstract CellType getType();
+}
